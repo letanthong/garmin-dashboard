@@ -130,7 +130,7 @@ In **Summary**, use **Year** to view weekly VO₂ max readings against the five 
 
 **Today's activities** lists all activities that started on the current local date, newest first. Each entry shows its start time, distance, duration, calories burned, and average heart rate when available. Scroll within **Summary** on days with several activities.
 
-**Weekly totals** shows distance in kilometres (km), duration in `HH:mm`, and calories burned in kcal from Monday through today. It includes all running types, indoor and outdoor cycling, and weight training.
+**Weekly totals** shows distance, duration in `HH:mm`, and calories burned in kcal from Monday through today. Swimming distance appears in meters. Running, indoor and outdoor cycling, and weight training distances appear in kilometers.
 
 The **Activities** tab defaults to all activities from Monday through today, including multisport legs, with local start time, name, duration, distance in km, heart rate, and calories burned in kcal. Heart rate, pace, and speed show the average first, followed by the maximum heart rate or fastest pace or speed. Pace uses minutes and seconds per kilometre (for example `05:23/03:42`), and speed uses km/h (for example `26.10/31.50`). Missing cells show `--`. Partially available pairs show the value that exists, for example `128/--`.
 
@@ -150,9 +150,9 @@ Use **Month** on the sleep chart to select a calendar month, such as **February 
 
 In **Activities** and **Sleep**, click any column heading to sort. Click it again to reverse the order. Each tab keeps its own sort order when you reload data.
 
-The **Mileage** tab shows activity count, duration, distance in km, and calories burned in kcal for running, cycling, and weight training. It shows the current week, current month, and current year through today, plus the previous complete calendar year. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to append a custom section at the bottom of the list. **Update** refreshes every loaded range in place. Clear both fields and select **Load** to return to the default sections.
+The **Mileage** table shows activity count, duration, distance, and calories burned in kcal. Swimming distance appears in meters, and running, cycling, and weight training distances appear in kilometers. The table covers the current week, current month, and current year through today, plus the previous complete calendar year. Choose dates with the **Calendar** buttons or enter them as `YYYY-MM-DD`, then select **Load** to append a custom section at the bottom of the list. **Update** refreshes every loaded range in place. Clear both fields and select **Load** to return to the default sections.
 
-The Mileage tab has separate charts for running, cycling, and weight training, covering Monday through today. Running and cycling show cumulative distance in km on the left and duration in `HH:mm` on the right. Cycling combines indoor and outdoor rides. The weight training chart shows cumulative duration on the right axis. Click a day on any of these charts or use the arrow keys when the chart has focus to see the totals through that day.
+The Mileage tab has separate charts for running, cycling, swimming, and weight training, covering Monday through today. The left axis shows cumulative distance in kilometers for running and cycling and in meters for swimming. Cycling combines indoor and outdoor rides. All four charts show cumulative duration in `HH:mm` on the right axis. Click a day on any of these charts or use the arrow keys when the chart has focus to see the totals through that day.
 
 The **Weekly activity duration** chart stacks the time spent running, cycling, swimming, and weight training on an `HH:mm` axis. Select a bar to see its date range, total duration, and time for each sport.
 
