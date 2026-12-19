@@ -58,10 +58,10 @@ WEEKLY_ACTIVITY_TIME = "Weekly activity time"
 TODAYS_ACTIVITIES = "Today's activities"
 TODAYS_STEPS = "Today's steps"
 _WEIGHT_TRAINING = "Weight training"
-_CHART_SPORTS = ("Running", "Cycling", _WEIGHT_TRAINING)
 _MILEAGE_FILTERS = (
     ("Running", {"activity_type": "running"}),
     ("Cycling", {"activity_type": "cycling"}),
+    ("Swimming", {"activity_type": "swimming"}),
     (_WEIGHT_TRAINING, {"activity_subtype": "strength_training"}),
 )
 _ACTIVITY_CHART_WEEKS = 52
@@ -483,8 +483,6 @@ def _activities_in_period(
 
 
 def _weekly_activity_duration(
-    client: Any,
-    period: DateRange,
     activities: Iterable[dict[str, Any]],
     activity_groups: dict[int, str],
 ) -> tuple[int | float | None, Percentages | None]:
@@ -500,23 +498,11 @@ def _weekly_activity_duration(
     if not total:
         return total, None
 
-    groups = activity_groups.copy()
-    if any(
-        durations[identifier]
-        for identifier in durations.keys() - groups.keys()
-    ):
-        start, end = period
-        for activity in iter_activities(
-            client, start_date=start, end_date=end, activity_type="swimming"
-        ):
-            groups.setdefault(
-                activity_id(activity.get("activityId")), "Swimming"
-            )
     group_seconds: dict[str, int | float] = dict.fromkeys(
         ("Running", "Cycling", "Swimming", "Other"), 0
     )
     for identifier, duration in durations.items():
-        group_seconds[groups.get(identifier, "Other")] += duration
+        group_seconds[activity_groups.get(identifier, "Other")] += duration
     return total, tuple(
         seconds / total * 100 for seconds in group_seconds.values()
     )
@@ -669,9 +655,12 @@ def _fetch_mileage(
                 )
 
         distance = totals["distance"]
-        distance_text = (
-            f"{distance / 1000:.2f}" if distance is not None else UNAVAILABLE
-        )
+        if distance is None:
+            distance_text = UNAVAILABLE
+        elif label == "Swimming":
+            distance_text = f"{distance:.0f} m"
+        else:
+            distance_text = f"{distance / 1000:.2f} km"
         duration_text = _format_minute_duration(totals["duration"])
         calories = totals["calories"]
         calories_text = (
@@ -680,6 +669,8 @@ def _fetch_mileage(
         rows.append(
             (label, str(count), duration_text, distance_text, calories_text)
         )
+        if track_weekly_series or track_activity_chart:
+            chart_activities[label] = sport_activities
         if track_weekly_series:
             weekly_series[label] = WeeklyMileageSeries(
                 distance_km=()
@@ -692,8 +683,6 @@ def _fetch_mileage(
                 ),
                 week_start=date.fromisoformat(start),
             )
-        if track_weekly_series or track_activity_chart:
-            chart_activities[label] = sport_activities
     return _MileageTotals(
         period, rows, weekly_series, activity_groups, chart_activities
     )
@@ -703,11 +692,7 @@ def _fetch_activity_weeks(
     client: Any, period: DateRange, cached: _MileageTotals | None = None
 ) -> tuple[WeeklyActivityTime, ...]:
     start, end = period
-    source: dict[str, Iterable[dict[str, Any]]] = {
-        "Swimming": iter_activities(
-            client, start_date=start, end_date=end, activity_type="swimming"
-        )
-    }
+    source: dict[str, Iterable[dict[str, Any]]] = {}
     if cached is not None:
         source.update(cached.chart_activities)
     else:
@@ -774,9 +759,7 @@ def _weekly_totals_text(mileage: _MileageTotals) -> str:
     lines = [f"{start} to {end}"]
     for label, _, duration, distance, calories in mileage.rows:
         distance_text = (
-            f"Distance: {UNAVAILABLE}"
-            if distance == UNAVAILABLE
-            else f"{distance} km"
+            f"Distance: {UNAVAILABLE}" if distance == UNAVAILABLE else distance
         )
         calories_text = (
             UNAVAILABLE if calories == UNAVAILABLE else f"{calories} kcal"
@@ -957,7 +940,12 @@ def _fetch_vo2_history(client: Any, today: date, year: int) -> Vo2History:
 
 
 def _fetch_summary(
-    client: Any, today: date, sleep: dict[str, Any] | None, steps: str
+    client: Any,
+    today: date,
+    sleep: dict[str, Any] | None,
+    steps: str,
+    *,
+    track_weekly_series: bool = False,
 ) -> tuple[dict[str, str], _MileageTotals, int | float | None]:
     date_text = today.isoformat()
     vo2_max = None
@@ -972,7 +960,9 @@ def _fetch_summary(
     )
 
     weekly_mileage = _fetch_mileage(
-        client, _calendar_week(today), track_weekly_series=True
+        client,
+        _calendar_week(today),
+        track_weekly_series=track_weekly_series,
     )
     today_activities = "\n\n".join(
         _activity_summary(activity)
@@ -1028,7 +1018,7 @@ def _fetch_snapshot(
         steps = _fetch_todays_steps(client, today)
     sleep = _latest_sleep(sleep_data)
     summary, weekly_mileage, vo2_max = _fetch_summary(
-        client, today, sleep, steps
+        client, today, sleep, steps, track_weekly_series=True
     )
     week_records = (
         activity_records
@@ -1036,7 +1026,7 @@ def _fetch_snapshot(
         else _activities_in_period(client, week)
     )
     activity_seconds, activity_percentages = _weekly_activity_duration(
-        client, week, week_records, weekly_mileage.activity_groups
+        week_records, weekly_mileage.activity_groups
     )
     summary[WEEKLY_ACTIVITY_TIME] = _format_minute_duration(activity_seconds)
     return _DashboardSnapshot(
@@ -1797,12 +1787,12 @@ def run_dashboard(
     charts.rowconfigure(0, weight=1, minsize=92)
     charts.rowconfigure(1, weight=1, minsize=96)
     mileage_charts = {}
-    for column, sport in enumerate(_CHART_SPORTS):
+    for column, sport in enumerate(ACTIVITY_DURATION_SPORTS):
         charts.columnconfigure(column, weight=1, uniform="mileage_charts")
         chart = WeeklyMileageChart(charts, sport)
         padx = (
             6 if column > 0 else 0,
-            6 if column < len(_CHART_SPORTS) - 1 else 0,
+            6 if column < len(ACTIVITY_DURATION_SPORTS) - 1 else 0,
         )
         chart.grid(row=0, column=column, sticky="nsew", padx=padx)
         mileage_charts[sport] = chart
@@ -1813,7 +1803,7 @@ def run_dashboard(
     activity_chart.grid(
         row=1,
         column=0,
-        columnspan=len(_CHART_SPORTS),
+        columnspan=len(ACTIVITY_DURATION_SPORTS),
         sticky="nsew",
         pady=(8, 0),
     )
@@ -1825,7 +1815,7 @@ def run_dashboard(
             ("sport", "Activity type", "w"),
             ("count", "Count", "e"),
             ("duration", "Duration (HH:mm)", "e"),
-            ("distance", "Distance (km)", "e"),
+            ("distance", "Distance", "e"),
             ("calories", "Calories burned (kcal)", "e"),
         ),
         row=2,

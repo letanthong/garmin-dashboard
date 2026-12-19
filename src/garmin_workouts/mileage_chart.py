@@ -49,10 +49,6 @@ class WeeklyActivityTime:
         )
 
 
-def _distance_tick(distance: float) -> str:
-    return f"{distance:g} km"
-
-
 def _distance_step(largest_distance: float) -> float:
     interval = max(largest_distance, 0.3) / 3
     magnitude = 10 ** math.floor(math.log10(interval))
@@ -85,6 +81,7 @@ class WeeklyMileageChart(ttk.Frame):
     def __init__(self, parent: ttk.Frame, sport: str) -> None:
         """Set up the sport chart and day selection controls."""
         super().__init__(parent)
+        self._sport = sport
         heading = ttk.Frame(self)
         heading.pack(fill="x")
         self._title = ttk.Label(
@@ -117,6 +114,7 @@ class WeeklyMileageChart(ttk.Frame):
             "<Right>", lambda _: self._select_day(self._selected + 1)
         )
         self._label_font = font.nametofont("TkDefaultFont", root=self)
+        self._heading_font = font.nametofont("TkHeadingFont", root=self)
         self._totals = WeeklyMileageSeries()
         self._selected = 0
         self._day_axis: tuple[int, float] | None = None
@@ -136,6 +134,15 @@ class WeeklyMileageChart(ttk.Frame):
     def _select_day(self, index: int) -> None:
         totals = self._totals
         self._selected = min(max(0, index), max(0, totals.day_count - 1))
+        self._draw()
+
+    def _distance_text(self, km: float, *, tick: bool = False) -> str:
+        if self._sport == "Swimming":
+            return f"{km * 1000:.0f} m"
+        return f"{km:g} km" if tick else f"{km:.2f} km"
+
+    def _show_totals(self, width: int) -> None:
+        totals = self._totals
         distance = (
             totals.distance_km[self._selected]
             if self._selected < len(totals.distance_km)
@@ -147,19 +154,22 @@ class WeeklyMileageChart(ttk.Frame):
             else None
         )
         distance_text = (
-            "Distance --"
-            if distance is None
-            else f"Distance {distance:.2f} km"
+            "--" if distance is None else self._distance_text(distance)
         )
-        self._distance_status.configure(
-            text=distance_text if totals.distance_km else ""
-        )
-        self._duration_status.configure(
-            text="Duration --"
-            if duration is None
-            else f"Duration {_duration_tick(duration)}"
-        )
-        self._draw()
+        duration_text = "--" if duration is None else _duration_tick(duration)
+        if not totals.distance_km:
+            distance_text = ""
+            duration_text = f"Duration {duration_text}"
+        elif (
+            self._label_font.measure(
+                f"Distance {distance_text}    Duration {duration_text}"
+            )
+            <= width
+        ):
+            distance_text = f"Distance {distance_text}"
+            duration_text = f"Duration {duration_text}"
+        self._distance_status.configure(text=distance_text)
+        self._duration_status.configure(text=duration_text)
 
     def _choose_day(self, event: tk.Event) -> None:
         if self._day_axis is None:
@@ -180,21 +190,24 @@ class WeeklyMileageChart(ttk.Frame):
             return
         totals = self._totals
         if not totals.day_count:
+            self._distance_status.configure(text="")
+            self._duration_status.configure(text="")
             self._date_status.configure(text="")
             canvas.create_text(
                 width / 2, height / 2, text="No data loaded", fill="#44546a"
             )
             return
+        self._show_totals(width)
         if totals.week_start is not None:
             day = totals.week_start + timedelta(days=self._selected)
             date_text = day.isoformat()
-            if (
-                self._title.winfo_reqwidth()
-                + self._label_font.measure(date_text)
-                + 6
-                > width
-            ):
+            title = f"{self._sport} this week"
+            remaining = width - self._heading_font.measure(title) - 8
+            if self._label_font.measure(date_text) > remaining:
                 date_text = f"{day:%m-%d}"
+            if self._label_font.measure(date_text) > remaining:
+                title = self._sport
+            self._title.configure(text=title)
             self._date_status.configure(text=date_text)
         else:
             self._date_status.configure(text="")
@@ -209,7 +222,10 @@ class WeeklyMileageChart(ttk.Frame):
         distance_step = _distance_step(largest_distance or 0)
         duration_step = _duration_step((longest_duration or 0) / 3)
         left = (
-            self._label_font.measure(_distance_tick(distance_step * 3)) + 16
+            self._label_font.measure(
+                self._distance_text(distance_step * 3, tick=True)
+            )
+            + 16
             if distances
             else self._label_font.measure(day_abbr[0]) // 2 + 6
         )
@@ -244,7 +260,7 @@ class WeeklyMileageChart(ttk.Frame):
                 canvas.create_text(
                     left - 8,
                     y,
-                    text=_distance_tick(tick * distance_step),
+                    text=self._distance_text(tick * distance_step, tick=True),
                     anchor="e",
                     fill=_DISTANCE_COLOR,
                     tags="distance_tick",
@@ -260,17 +276,12 @@ class WeeklyMileageChart(ttk.Frame):
         days = tuple(day_abbr)
         if spacing < max(map(self._label_font.measure, days)) + 2:
             days = tuple(day[:2] for day in days)
-        label_step = (
-            1 if spacing >= max(map(self._label_font.measure, days)) + 2 else 2
-        )
+        label_width = max(map(self._label_font.measure, days)) + 4
+        label_step = max(1, math.ceil(label_width / spacing))
         for index in sorted(
             {*range(0, len(days), label_step), self._selected}
         ):
-            if (
-                index != self._selected
-                and label_step > 1
-                and abs(index - self._selected) == 1
-            ):
+            if 0 < abs(index - self._selected) < label_step:
                 continue
             canvas.create_text(
                 left + index * spacing,

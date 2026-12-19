@@ -1,39 +1,11 @@
 """Check the Sleep charts and month selection in Tk."""
 
-import tkinter as tk
 from datetime import date, datetime
 from tkinter import ttk
 
 import pytest
 
 from garmin_workouts.sleep_chart import DailyHeartRate, SleepCharts, SleepNight
-
-
-@pytest.fixture(scope="module")
-def tk_root():
-    try:
-        window = tk.Tk()
-    except tk.TclError as exc:
-        if "display" not in str(exc).lower():
-            raise
-        pytest.skip(f"Tk display unavailable: {exc}")
-    try:
-        window.withdraw()
-        yield window
-    finally:
-        window.destroy()
-
-
-@pytest.fixture
-def root(tk_root):
-    window = tk.Toplevel(tk_root)
-    try:
-        window.withdraw()
-        window.attributes("-alpha", 0)
-        window.geometry("850x530")
-        yield window
-    finally:
-        window.destroy()
 
 
 def test_sleep_month_shows_daily_bars_and_preserves_heart_rate(root):
@@ -71,6 +43,11 @@ def test_sleep_month_shows_daily_bars_and_preserves_heart_rate(root):
     bars = charts._sleep._canvas
     assert len(bars.find_withtag("calendar_day")) == 29
     assert len(bars.find_withtag("stage")) == 3
+    left, top, right, bottom = bars.coords("sleep_window")
+    days = bars.find_withtag("calendar_day")
+    spacing = bars.coords(days[1])[0] - bars.coords(days[0])[0]
+    assert right - left == pytest.approx(0.588 * spacing)
+    assert bottom - top > 0.75 * bars.winfo_height()
     assert charts._heart_rate._dates == (day,)
     assert "53 bpm" in charts._heart_rate._details["text"]
     heading.select_date_range(has_custom=False)
@@ -112,20 +89,34 @@ def test_sleep_charts_visible_on_first_visit(root, load_while_hidden):
 
     bars = charts._sleep._canvas
     heart = charts._heart_rate._canvas
-    assert bars.winfo_viewable() and heart.winfo_viewable()
-    assert bars.winfo_width() == heart.winfo_width() == charts.winfo_width()
+
+    def check_chart_sizes():
+        assert bars.winfo_viewable() and heart.winfo_viewable()
+        assert bars.winfo_width() == heart.winfo_width()
+        assert bars.winfo_height() >= 130
+        assert bars.winfo_height() > heart.winfo_height() >= 80
+        details = charts._heart_rate._details
+        assert details.winfo_height() == details.winfo_reqheight()
+
+    check_chart_sizes()
+    assert bars.winfo_width() == charts.winfo_width()
     assert len(bars.find_withtag("sleep_window")) == 1
+    left, _, right, _ = bars.coords("sleep_window")
+    assert right - left == pytest.approx(42)
     assert len(heart.find_withtag("heart_rate_point")) == 2
 
-    root.geometry("850x210")
-    root.update()
     scrollbar = next(
         child
         for child in charts.winfo_children()
         if isinstance(child, ttk.Scrollbar)
     )
-    assert scrollbar.winfo_viewable()
+    for size in ("850x210", "620x210"):
+        root.geometry(size)
+        root.update()
+        assert scrollbar.winfo_viewable()
+        check_chart_sizes()
+
     root.geometry("850x530")
     root.update()
     assert not scrollbar.winfo_viewable()
-    assert bars.winfo_viewable() and heart.winfo_viewable()
+    check_chart_sizes()

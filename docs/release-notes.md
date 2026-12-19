@@ -1,5 +1,29 @@
 # Release notes
 
+## v0.27.0 - 2026-12-19 23:32
+
+- Added swimming distance in meters, duration, and calories to Weekly totals on the Summary tab.
+
+## v0.26.0 - 2026-12-19 23:28
+
+- Added swimming totals with distance in meters to every Mileage table section.
+
+## v0.25.0 - 2026-12-19 23:23
+
+- Added a weekly swimming chart to Mileage with cumulative distance in meters and duration.
+
+## v0.24.3 - 2026-12-19 23:18
+
+- Reduced the width of each sleep chart bar by 30%.
+
+## v0.24.2 - 2026-12-19 23:12
+
+- Made the sleep chart taller and widened the bars to make sleep stages easier to see.
+
+## v0.24.1 - 2026-12-19 23:05
+
+- Enlarged the heart rate chart to match the sleep chart's height on the Sleep tab.
+
 ## v0.24.0 - 2026-12-19 15:47
 
 - Replaced the sleep chart's year selector with a calendar month selector.

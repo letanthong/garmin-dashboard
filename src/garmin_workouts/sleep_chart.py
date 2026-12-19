@@ -17,6 +17,8 @@ _DAY = 24 * _HOUR
 _SLEEP_BOUNDARIES = (-_HOUR, 7 * _HOUR)
 _SLEEP_BOUNDARY_COLOR = "#d02632"
 _PLOT_RIGHT_MARGIN = 12
+_MIN_SLEEP_HEIGHT = 130
+_MIN_HEART_RATE_HEIGHT = 80
 _HEART_RATE_SERIES = (
     ("resting", "Resting", "#a83848"),
     ("highest", "Highest", "#245aa4"),
@@ -147,7 +149,7 @@ class MonthlySleepChart(ttk.Frame):
         self._canvas = tk.Canvas(
             self,
             width=1,
-            height=1,
+            height=_MIN_SLEEP_HEIGHT,
             background="#f7f9fc",
             highlightthickness=0,
             takefocus=True,
@@ -268,18 +270,15 @@ class MonthlySleepChart(ttk.Frame):
         last = max(
             (window[1] for window in windows.values()), default=8 * _HOUR
         )
-        first = min(first, _SLEEP_BOUNDARIES[0])
-        last = max(last, _SLEEP_BOUNDARIES[-1])
+        # Fit the recorded hours independently of the tick spacing.
+        start = math.floor(min(first, _SLEEP_BOUNDARIES[0]) / _HOUR) * _HOUR
+        end = math.ceil(max(last, _SLEEP_BOUNDARIES[-1]) / _HOUR) * _HOUR
         tick_capacity = max(2, (bottom - top) // (line_height + 3))
         step = next(
             hours * _HOUR
             for hours in (1, 2, 3, 4, 6, 8, 12, 24)
-            if math.ceil(last / (hours * _HOUR))
-            - math.floor(first / (hours * _HOUR))
-            <= tick_capacity
+            if end - start <= tick_capacity * hours * _HOUR
         )
-        start = math.floor(first / step) * step
-        end = math.ceil(last / step) * step
 
         def y_at(seconds: float) -> float:
             return top + (seconds - start) * (bottom - top) / (end - start)
@@ -302,7 +301,8 @@ class MonthlySleepChart(ttk.Frame):
             fill="#e8f1fb",
             outline="",
         )
-        for tick in range(start, end + step, step):
+        first_tick = math.ceil(start / step) * step
+        for tick in range(first_tick, end + 1, step):
             y = y_at(tick)
             canvas.create_line(
                 left, y, right, y, fill="#b9c9dc" if tick == 0 else "#d9e3ef"
@@ -341,7 +341,7 @@ class MonthlySleepChart(ttk.Frame):
                 continue
 
             bed, wake = windows[day]
-            half_bar = min(spacing * 0.34, 20)
+            half_bar = min(spacing * 0.294, 21)
             x0, x1 = x - half_bar, x + half_bar
             canvas.create_rectangle(
                 x0,
@@ -435,7 +435,7 @@ class HeartRateChart(ttk.Frame):
         self._canvas = tk.Canvas(
             self,
             width=1,
-            height=1,
+            height=_MIN_HEART_RATE_HEIGHT,
             background="#f7f9fc",
             highlightthickness=0,
             takefocus=True,
@@ -613,8 +613,8 @@ class SleepCharts(ttk.Frame):
         viewport.configure(yscrollcommand=scrollbar.set)
         panel = ttk.Frame(viewport)
         panel.columnconfigure(0, weight=1)
-        panel.rowconfigure(0, weight=3, minsize=148)
-        panel.rowconfigure(1, weight=1, minsize=100)
+        panel.rowconfigure(0, weight=2)
+        panel.rowconfigure(1, weight=1)
         window = viewport.create_window(0, 0, window=panel, anchor="nw")
         self._sleep = MonthlySleepChart(panel)
         self.heading = self._sleep.heading
@@ -622,12 +622,13 @@ class SleepCharts(ttk.Frame):
         self._heart_rate = HeartRateChart(panel)
         self._heart_rate.grid(row=1, column=0, sticky="nsew")
 
-        def resize(event: tk.Event) -> None:
-            minimum = panel.winfo_reqheight()
-            height = max(minimum, event.height)
-            viewport.itemconfigure(window, width=event.width, height=height)
-            viewport.configure(scrollregion=(0, 0, event.width, height))
-            if height > event.height:
+        def resize(_event: tk.Event) -> None:
+            width = viewport.winfo_width()
+            available = viewport.winfo_height()
+            height = max(panel.winfo_reqheight(), available)
+            viewport.itemconfigure(window, width=width, height=height)
+            viewport.configure(scrollregion=(0, 0, width, height))
+            if height > available:
                 scrollbar.grid(row=0, column=1, sticky="ns")
             else:
                 scrollbar.grid_remove()
@@ -644,6 +645,8 @@ class SleepCharts(ttk.Frame):
             return "break"
 
         viewport.bind("<Configure>", resize)
+        # A wrapping legend changes the minimum height after a resize.
+        self.heading.bind("<Configure>", resize, add="+")
         self.heading.selector.bind("<MouseWheel>", scroll_month)
         for widget in (
             viewport,
