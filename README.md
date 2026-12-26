@@ -126,7 +126,9 @@ The other commands in this README work the same way: replace `.\.venv\Scripts\ga
 
 The dashboard fetches steps for the computer's current local date first and shows them while the rest of the refresh runs. If a later request fails, the other values stay at their last successful refresh. Sleep is searched over the last 31 days. VO₂ max is the most recent value attached to an activity, so finding it can require reading activity history.
 
-In **Summary**, use **Year** to view weekly VO₂ max readings against the five rating bands. Click a week or use the arrow keys to see its latest reading. Dashed lines indicate gaps in the data.
+In **Summary**, readings and totals appear on the left. The right side shows the VO₂ max trend and rating bar, followed by pie charts for sleep stages and weekly activity time. Each pie's legend shows the percentage for every category.
+
+Use **Year** to view weekly VO₂ max readings against the five rating bands. Click a week or use the arrow keys to see its latest reading. Dashed lines indicate gaps in the data.
 
 **Today's activities** lists all activities that started on the current local date, newest first. Each entry shows its start time, distance, duration, calories burned, and average heart rate when available. Scroll within **Summary** on days with several activities.
 
