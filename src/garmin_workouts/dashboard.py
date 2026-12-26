@@ -1071,8 +1071,13 @@ def _show_summary_fields(
     canvas.pack(side="left", fill="both", expand=True)
     panel = ttk.Frame(canvas)
     window = canvas.create_window(0, 0, window=panel, anchor="nw")
-    panel.columnconfigure(1, weight=6, uniform="summary")
-    panel.columnconfigure(2, weight=7, uniform="summary")
+    panel.columnconfigure((0, 1), weight=1, uniform="summary")
+    fields = ttk.Frame(panel)
+    fields.grid(row=0, column=0, sticky="new", padx=(0, 12))
+    fields.columnconfigure(1, weight=1)
+    charts = ttk.Frame(panel)
+    charts.grid(row=0, column=1, sticky="new", padx=(12, 0), pady=4)
+    charts.columnconfigure((0, 1), weight=1, uniform="pies")
     panel.bind(
         "<Configure>",
         lambda _: canvas.configure(scrollregion=canvas.bbox(window)),
@@ -1088,48 +1093,74 @@ def _show_summary_fields(
             direction * max(1, abs(event.delta) // 120), "units"
         )
 
-    canvas.bind("<MouseWheel>", scroll)
-    panel.bind("<MouseWheel>", scroll)
-    vo2_indicator = Vo2Indicator(panel)
-    vo2_chart = Vo2Chart(panel)
-    vo2_chart.canvas.bind("<MouseWheel>", scroll)
+    vo2_chart = Vo2Chart(charts)
+    vo2_chart.grid(row=0, column=0, columnspan=2, sticky="ew")
+    vo2_indicator = Vo2Indicator(charts)
+    vo2_indicator.grid(
+        row=1, column=0, columnspan=2, sticky="ew", pady=(4, 12)
+    )
+    sleep_indicator = SleepIndicator(charts)
+    activity_indicator = ActivityDurationIndicator(charts)
+
+    def arrange_pies(event: tk.Event) -> None:
+        minimum = max(
+            sleep_indicator.minimum_width, activity_indicator.minimum_width
+        )
+        if event.width >= 2 * minimum:
+            sleep_indicator.grid(row=2, column=0, columnspan=1, sticky="ew")
+            activity_indicator.grid(row=2, column=1, columnspan=1, sticky="ew")
+        else:
+            sleep_indicator.grid(row=2, column=0, columnspan=2, sticky="ew")
+            activity_indicator.grid(row=3, column=0, columnspan=2, sticky="ew")
+
+    charts.bind("<Configure>", arrange_pies)
+    for widget in (
+        canvas,
+        panel,
+        fields,
+        charts,
+        vo2_chart.canvas,
+        vo2_indicator,
+        sleep_indicator,
+        activity_indicator,
+    ):
+        widget.bind("<MouseWheel>", scroll)
 
     def scroll_year(event: tk.Event) -> str:
         scroll(event)
         return "break"
 
     vo2_chart.year.bind("<MouseWheel>", scroll_year)
-    sleep_indicator = SleepIndicator(panel)
-    activity_indicator = ActivityDurationIndicator(panel)
-    indicators = {
-        VO2_MAX: vo2_indicator,
-        SLEEP: sleep_indicator,
-        WEEKLY_ACTIVITY_TIME: activity_indicator,
-    }
 
     def wrap_field(event: tk.Event) -> None:
         event.widget.configure(wraplength=max(1, min(470, event.width - 4)))
 
-    row = 0
-    for name, value in values.items():
-        label = ttk.Label(panel, text=name + ":")
-        label.grid(row=row, column=0, sticky="nw", padx=(0, 16), pady=5)
+    rows = []
+    for row, (name, value) in enumerate(values.items()):
+        label = ttk.Label(fields, text=name + ":")
+        label.grid(row=2 * row, column=0, sticky="nw", padx=(0, 12), pady=5)
         field = ttk.Label(
-            panel, textvariable=value, wraplength=470, justify="left"
+            fields, textvariable=value, wraplength=470, justify="left"
         )
-        field.grid(row=row, column=1, sticky="new", pady=5)
+        field.grid(row=2 * row, column=1, sticky="new", pady=5)
         field.bind("<Configure>", wrap_field)
         label.bind("<MouseWheel>", scroll)
         field.bind("<MouseWheel>", scroll)
-        row += 1
-        if name in indicators:
-            indicator = indicators[name]
-            indicator.grid(row=row, column=1, sticky="ew", pady=(0, 5))
-            indicator.bind("<MouseWheel>", scroll)
-            row += 1
-    vo2_chart.grid(
-        row=0, column=2, rowspan=row, sticky="ne", padx=(12, 0), pady=4
-    )
+        rows.append((label, field))
+
+    def arrange_fields(event: tk.Event) -> None:
+        # Stack labels above values in narrow windows.
+        stacked = event.width < fields.winfo_pixels("300p")
+        for row, (label, field) in enumerate(rows):
+            label.grid(columnspan=2 if stacked else 1)
+            field.grid(
+                row=2 * row + int(stacked),
+                column=0 if stacked else 1,
+                columnspan=2 if stacked else 1,
+                pady=(0, 5) if stacked else 5,
+            )
+
+    fields.bind("<Configure>", arrange_fields)
     return vo2_indicator, sleep_indicator, activity_indicator, vo2_chart
 
 

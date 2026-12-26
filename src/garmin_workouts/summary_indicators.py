@@ -1,11 +1,10 @@
-"""Summary bars for VO₂ max ratings and sleep stage percentages."""
+"""Summary charts for VO₂ max, sleep stages and weekly activity time."""
 
 from __future__ import annotations
 
-import math
 import tkinter as tk
 from dataclasses import dataclass
-from itertools import accumulate, pairwise
+from itertools import pairwise
 from tkinter import font, ttk
 
 type Percentages = tuple[float, ...]
@@ -16,7 +15,6 @@ class _Band:
     end: float
     label: str
     color: str
-    striped: bool = False
 
 
 VO2_LEVELS = (
@@ -54,8 +52,33 @@ def vo2_rating(value: int | float) -> str:
     )
 
 
-class _IndicatorBar(tk.Canvas):
-    _ticks: tuple[float, ...] = (0, 25, 50, 75, 100)
+class _SummaryCanvas(tk.Canvas):
+    def __init__(self, parent: ttk.Frame) -> None:
+        style = ttk.Style(parent)
+        super().__init__(
+            parent,
+            width=1,
+            highlightthickness=0,
+            background=style.lookup("TFrame", "background"),
+        )
+        self._font = font.nametofont("TkDefaultFont", root=parent)
+        self._text_color = style.lookup("TLabel", "foreground") or "#19253a"
+        self.bind("<Configure>", lambda _: self._draw())
+
+    def _draw(self) -> None:
+        raise NotImplementedError
+
+
+class Vo2Indicator(_SummaryCanvas):
+    """Show the latest VO₂ max within equal-width rating bands."""
+
+    _ticks = (0, *(band.end for band in VO2_LEVELS))
+
+    def __init__(self, parent: ttk.Frame) -> None:
+        """Use rating thresholds as tick labels."""
+        super().__init__(parent)
+        self._marker: int | float | None = None
+        self.configure(height=33 + 2 * self._font.metrics("linespace"))
 
     @classmethod
     def _position(cls, value: float) -> float:
@@ -66,67 +89,15 @@ class _IndicatorBar(tk.Canvas):
                 return (index + fraction) / (len(cls._ticks) - 1)
         return 1.0
 
-    def __init__(
-        self,
-        parent: ttk.Frame,
-        bands: tuple[_Band, ...] = (),
-        *,
-        unit: str = "",
-        empty: str = "",
-    ) -> None:
-        style = ttk.Style(parent)
-        super().__init__(
-            parent,
-            width=1,
-            highlightthickness=0,
-            background=style.lookup("TFrame", "background"),
-        )
-        self._font = font.nametofont("TkDefaultFont", root=parent)
-        self._text_color = style.lookup("TLabel", "foreground") or "#19253a"
-        self._bands = bands
-        self._unit = unit
-        self._empty = empty
-        self._marker: int | float | None = None
-        self.configure(height=33 + 2 * self._font.metrics("linespace"))
-        self.bind("<Configure>", lambda _: self._draw())
-
-    def _swatch(
-        self,
-        left: float,
-        top: float,
-        right: float,
-        bottom: float,
-        band: _Band,
-        tags: tuple[str, ...],
-    ) -> None:
-        self.create_rectangle(
-            left, top, right, bottom, fill=band.color, outline="", tags=tags
-        )
-        if band.striped:
-            height = bottom - top
-            for origin in range(
-                math.floor(left - height), math.ceil(right), 6
-            ):
-                x0 = max(left, origin)
-                x1 = min(right, origin + height)
-                if x0 < x1:
-                    self.create_line(
-                        x0,
-                        bottom - (x0 - origin),
-                        x1,
-                        bottom - (x1 - origin),
-                        fill="#929cab",
-                        tags=("stripe", *tags[1:]),
-                    )
+    def load(self, value: int | float | None) -> None:
+        """Position the marker or hide it for a missing reading."""
+        self._marker = value
+        self._draw()
 
     def _draw(self) -> None:
         self.delete("all")
-        left = self._font.measure(f"0{self._unit}") // 2 + 5
-        right_margin = self._font.measure(f"100{self._unit}") // 2 + 2
-        right = min(
-            self.winfo_width() - right_margin,
-            round(self.winfo_fpixels("320p")),
-        )
+        left = self._font.measure("0") // 2 + 5
+        right = self.winfo_width() - self._font.measure("100") // 2 - 2
         if right <= left:
             return
 
@@ -134,28 +105,24 @@ class _IndicatorBar(tk.Canvas):
             return left + self._position(value) * (right - left)
 
         top, bottom = 8, 24
-        if not self._bands:
-            self.create_rectangle(
-                left, top, right, bottom, fill="#e1e5eb", outline=""
-            )
         start = 0.0
-        for band in self._bands:
-            if band.end - start > 1e-9:
-                self._swatch(
-                    x_at(start),
-                    top,
-                    x_at(band.end),
-                    bottom,
-                    band,
-                    ("band", band.label),
-                )
+        for band in VO2_LEVELS:
+            self.create_rectangle(
+                x_at(start),
+                top,
+                x_at(band.end),
+                bottom,
+                fill=band.color,
+                outline="",
+                tags=("band", band.label),
+            )
             start = band.end
 
         for value in self._ticks:
             self.create_text(
                 x_at(value),
                 bottom + 5,
-                text=f"{value}{self._unit}",
+                text=str(value),
                 anchor="n",
                 fill=self._text_color,
                 tags="tick",
@@ -175,27 +142,20 @@ class _IndicatorBar(tk.Canvas):
 
         line_height = self._font.metrics("linespace")
         legend_y = bottom + line_height + 12
-        if not self._bands:
-            self.create_text(
-                left,
-                legend_y,
-                text=self._empty,
-                anchor="w",
-                fill=self._text_color,
-            )
         x = left
-        for band in self._bands:
+        for band in VO2_LEVELS:
             entry_width = self._font.measure(band.label) + 13
             if x > left and x + entry_width > self.winfo_width() - 3:
                 x = left
                 legend_y += line_height + 4
-            self._swatch(
+            self.create_rectangle(
                 x,
                 legend_y - 4,
                 x + 8,
                 legend_y + 4,
-                band,
-                ("legend_swatch", band.label),
+                fill=band.color,
+                outline="",
+                tags=("legend_swatch", band.label),
             )
             self.create_text(
                 x + 13,
@@ -211,64 +171,173 @@ class _IndicatorBar(tk.Canvas):
             self.configure(height=height)
 
 
-class Vo2Indicator(_IndicatorBar):
-    """Show the latest VO₂ max within equal-width rating bands."""
-
-    _ticks = (0, *(band.end for band in VO2_LEVELS))
-
-    def __init__(self, parent: ttk.Frame) -> None:
-        """Use rating thresholds as tick labels."""
-        super().__init__(parent, VO2_LEVELS)
-
-    def load(self, value: int | float | None) -> None:
-        """Position the marker or hide it for a missing reading."""
-        self._marker = value
-        self._draw()
-
-
-class _PercentageBar(_IndicatorBar):
+class _PercentagePie(_SummaryCanvas):
     def __init__(
         self,
         parent: ttk.Frame,
+        title: str,
         groups: tuple[tuple[str, str, bool], ...],
         *,
         empty: str,
     ) -> None:
-        super().__init__(parent, unit="%", empty=empty)
+        super().__init__(parent)
+        self._title = title
         self._groups = groups
+        self._empty = empty
+        self._percentages: Percentages | None = None
+        line = self._font.metrics("linespace")
+        self._diameter = 9 * line
+        self._top = line + 10
+        self._row_height = line + 4
+        self.minimum_width = (
+            max(self._font.measure(name) for name, _, _ in groups)
+            + self._font.measure("100.0%")
+            + 36
+        )
+        self.configure(
+            height=self._top
+            + self._diameter
+            + 10
+            + self._row_height * len(groups)
+        )
 
     def load(self, percentages: Percentages | None) -> None:
         """Display percentages in the order of the configured groups."""
-        self._bands = ()
-        if percentages is not None:
-            ends = list(accumulate(percentages))
-            ends[-1] = 100.0
-            self._bands = tuple(
-                _Band(end, f"{name} {value:.1f}%", color, striped)
-                for end, value, (name, color, striped) in zip(
-                    ends, percentages, self._groups, strict=True
-                )
-            )
+        self._percentages = percentages
         self._draw()
 
+    def _slice(
+        self,
+        bounds: tuple[float, float, float, float],
+        angle: float,
+        extent: float,
+        color: str,
+        name: str,
+        striped: bool,
+    ) -> None:
+        def paint(fill: str, tag: str, stipple: str = "") -> None:
+            # Tk treats a full 360-degree arc as an empty arc.
+            if extent == -360:
+                self.create_oval(
+                    *bounds,
+                    fill=fill,
+                    stipple=stipple,
+                    outline="",
+                    tags=(tag, name),
+                )
+            else:
+                self.create_arc(
+                    *bounds,
+                    start=angle,
+                    extent=extent,
+                    fill=fill,
+                    outline=self["background"],
+                    stipple=stipple,
+                    tags=(tag, name),
+                )
 
-class SleepIndicator(_PercentageBar):
+        paint(color, "slice")
+        if striped:
+            paint("#929cab", "stripe", "gray25")
+
+    def _draw(self) -> None:
+        self.delete("all")
+        width = self.winfo_width()
+        if width <= 1:
+            return
+        center = width / 2
+        self.create_text(
+            center,
+            1,
+            text=self._title,
+            anchor="n",
+            font="TkHeadingFont",
+            fill=self._text_color,
+            tags="title",
+        )
+        if not self._percentages or not any(self._percentages):
+            self.create_text(
+                center,
+                self._top + self._diameter / 2,
+                text=self._empty,
+                width=width - 1,
+                justify="center",
+                fill=self._text_color,
+                tags="empty",
+            )
+            return
+
+        radius = min(self._diameter, width - 2) / 2
+        bounds = (
+            center - radius,
+            self._top,
+            center + radius,
+            self._top + 2 * radius,
+        )
+        angle = 90.0
+        legend_width = max(self.minimum_width, self._diameter + 48)
+        left = max(4, center - legend_width / 2)
+        legend_y = self._top + 2 * radius + 8 + self._row_height / 2
+        for (name, color, striped), value in zip(
+            self._groups, self._percentages, strict=True
+        ):
+            if value > 0:
+                extent = -360 * value / 100
+                self._slice(bounds, angle, extent, color, name, striped)
+                angle += extent
+
+            swatch = (left, legend_y - 5, left + 10, legend_y + 5)
+            self.create_rectangle(
+                *swatch, fill=color, outline="", tags=("legend_swatch", name)
+            )
+            if striped:
+                self.create_rectangle(
+                    *swatch,
+                    fill="#929cab",
+                    stipple="gray25",
+                    outline="",
+                    tags="stripe",
+                )
+            self.create_text(
+                left + 16,
+                legend_y,
+                text=name,
+                anchor="w",
+                fill=self._text_color,
+                tags="legend",
+            )
+            self.create_text(
+                width - left,
+                legend_y,
+                text=f"{value:.1f}%",
+                anchor="e",
+                fill=self._text_color,
+                tags="percentage",
+            )
+            legend_y += self._row_height
+
+
+class SleepIndicator(_PercentagePie):
     """Display the share of sleep time spent in each stage."""
 
     def __init__(self, parent: ttk.Frame) -> None:
         """Use the same stage colors as the sleep chart."""
         super().__init__(
-            parent, SLEEP_STAGES, empty="Sleep stage percentages unavailable"
+            parent,
+            "Sleep stages",
+            SLEEP_STAGES,
+            empty="Sleep stage percentages unavailable",
         )
 
 
-class ActivityDurationIndicator(_PercentageBar):
+class ActivityDurationIndicator(_PercentagePie):
     """Display the distribution of weekly activity time."""
 
     def __init__(self, parent: ttk.Frame) -> None:
         """Group miscellaneous activities with weight training."""
         super().__init__(
             parent,
+            "Weekly activity time",
             _ACTIVITY_GROUPS,
             empty="Activity duration percentages unavailable",
         )

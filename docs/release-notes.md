@@ -1,5 +1,10 @@
 # Release notes
 
+## v0.28.0 - 2026-12-21 22:24
+
+- Changed sleep stages and weekly activity time to pie charts using their existing colors.
+- Grouped all Summary charts on the right, with readings and totals on the left.
+
 ## v0.27.0 - 2026-12-19 23:32
 
 - Added swimming distance in meters, duration, and calories to Weekly totals on the Summary tab.
