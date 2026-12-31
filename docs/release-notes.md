@@ -1,5 +1,11 @@
 # Release notes
 
+## v0.29.0 - 2026-12-31 22:09
+
+- Added an Annual Summary tab with yearly sport totals, training charts, and comparisons with the previous year.
+- Highlighted personal records, training streaks, and Garmin's fastest recorded running splits.
+- Added average sleep duration, average resting heart rate, and VO₂ max progression for the selected year.
+
 ## v0.28.0 - 2026-12-21 22:24
 
 - Changed sleep stages and weekly activity time to pie charts using their existing colors.

@@ -27,8 +27,18 @@ from .activity_detail import (
     RecordingError,
     read_activity_detail,
 )
+from .annual import AnnualReport, fetch_annual_report
+from .annual_view import AnnualSummary
 from .chart_heading import ChartWindow
 from .cli import authenticated_client, discover_key, iso_date
+from .dashboard_data import (
+    MILEAGE_FILTERS,
+    SLEEP_SUMMARY_DAYS,
+    WEIGHT_TRAINING,
+    fetch_sleep_summaries,
+    measurement,
+    parse_timestamp,
+)
 from .date_picker import open_calendar
 from .export import activity_id, iter_activities
 from .mileage_chart import (
@@ -57,13 +67,6 @@ WEEKLY_TOTALS = "Weekly totals"
 WEEKLY_ACTIVITY_TIME = "Weekly activity time"
 TODAYS_ACTIVITIES = "Today's activities"
 TODAYS_STEPS = "Today's steps"
-_WEIGHT_TRAINING = "Weight training"
-_MILEAGE_FILTERS = (
-    ("Running", {"activity_type": "running"}),
-    ("Cycling", {"activity_type": "cycling"}),
-    ("Swimming", {"activity_type": "swimming"}),
-    (_WEIGHT_TRAINING, {"activity_subtype": "strength_training"}),
-)
 _ACTIVITY_CHART_WEEKS = 52
 _TABLE_UNAVAILABLE = "--"
 _PACE_ACTIVITY_TYPES = frozenset(
@@ -77,7 +80,6 @@ _SLEEP_FIELDS = (
     "remSleepSeconds",
     "awakeSleepSeconds",
 )
-_SLEEP_SUMMARY_DAYS = 31
 _SLEEP_CHART_DAYS = 30
 
 type ActivityRow = tuple[str, str, str, str, str, str, str, str]
@@ -86,6 +88,7 @@ type MileageRow = tuple[str, str, str, str, str]
 type SleepRow = tuple[str, ...]
 type LoadTarget = Literal[
     "all",
+    "annual",
     "activities",
     "detail",
     "sleep",
@@ -151,15 +154,7 @@ class _DashboardSnapshot:
     activities: _ActivityHistory
     sleep: _SleepReport
     mileage: _MileageReport
-
-
-def _parse_timestamp(value: str) -> datetime | None:
-    if len(value) > len("YYYY-MM-DD"):
-        try:
-            return datetime.fromisoformat(value)
-        except ValueError:
-            pass
-    return None
+    annual: AnnualReport | None = None
 
 
 def _format_timestamp(
@@ -168,7 +163,7 @@ def _format_timestamp(
     timespec: Literal["minutes", "seconds"] = "seconds",
 ) -> str:
     if isinstance(value, str):
-        value = _parse_timestamp(value)
+        value = parse_timestamp(value)
     if isinstance(value, datetime):
         return value.replace(tzinfo=None).isoformat(sep=" ", timespec=timespec)
     return UNAVAILABLE
@@ -188,7 +183,7 @@ def _sleep_boundary(record: dict[str, Any], boundary: str) -> datetime | None:
                 timestamp = datetime.fromtimestamp(milliseconds // 1000, UTC)
             else:
                 timestamp = (
-                    _parse_timestamp(value) if isinstance(value, str) else None
+                    parse_timestamp(value) if isinstance(value, str) else None
                 )
             if timestamp is None:
                 continue
@@ -215,12 +210,6 @@ def _activity_type(activity: dict[str, Any]) -> str:
     return str(value) if value else ""
 
 
-def _measurement(value: Any) -> int | float | None:
-    if type(value) in (int, float) and math.isfinite(value) and value >= 0:
-        return value
-    return None
-
-
 def _format_duration(seconds: int | float | None) -> str:
     return (
         str(timedelta(seconds=int(seconds)))
@@ -232,13 +221,13 @@ def _format_duration(seconds: int | float | None) -> str:
 def _activity_summary(activity: dict[str, Any]) -> str:
     name = activity.get("activityName") or UNAVAILABLE
     start = _format_timestamp(activity.get("startTimeLocal"))
-    distance = _measurement(activity.get("distance"))
+    distance = measurement(activity.get("distance"))
     distance_text = (
         f"{distance / 1000:.2f} km" if distance is not None else UNAVAILABLE
     )
-    duration = _format_duration(_measurement(activity.get("duration")))
-    heart_rate = _measurement(activity.get("averageHR"))
-    calories = _measurement(activity.get("calories"))
+    duration = _format_duration(measurement(activity.get("duration")))
+    heart_rate = measurement(activity.get("averageHR"))
+    calories = measurement(activity.get("calories"))
     calories_text = (
         f"{calories:g} kcal" if calories is not None else UNAVAILABLE
     )
@@ -261,7 +250,7 @@ def _format_minute_duration(
 
 def _sleep_durations(record: dict[str, Any]) -> tuple[str, ...]:
     return tuple(
-        _format_minute_duration(_measurement(record.get(field)))
+        _format_minute_duration(measurement(record.get(field)))
         for field in _SLEEP_FIELDS
     )
 
@@ -275,7 +264,7 @@ def _latest_sleep(records: list[Any]) -> dict[str, Any] | None:
             and isinstance(record.get("calendarDate"), str)
             and record["calendarDate"]
             and any(
-                _measurement(record.get(field)) is not None
+                measurement(record.get(field)) is not None
                 for field in _SLEEP_FIELDS
             )
         ),
@@ -289,7 +278,7 @@ def _sleep_percentages(sleep: dict[str, Any] | None) -> Percentages | None:
         return None
     seconds = []
     for field in _SLEEP_FIELDS[1:]:
-        value = _measurement(sleep.get(field))
+        value = measurement(sleep.get(field))
         if value is None:
             return None
         seconds.append(value)
@@ -322,8 +311,8 @@ def _daily_heart_rate(client: Any, day: date) -> DailyHeartRate | None:
         return None
     if not isinstance(data, dict):
         raise ValueError("Unexpected daily heart rate data from Garmin")
-    resting = _measurement(data.get("restingHeartRate")) or None
-    highest = _measurement(data.get("maxHeartRate")) or None
+    resting = measurement(data.get("restingHeartRate")) or None
+    highest = measurement(data.get("maxHeartRate")) or None
     return (
         DailyHeartRate(resting, highest)
         if resting is not None or highest is not None
@@ -387,19 +376,19 @@ def _activity_row(activity: dict[str, Any]) -> ActivityRow:
         activity.get("startTimeLocal"), timespec="minutes"
     )
     activity_type = _activity_type(activity)
-    duration = _measurement(activity.get("duration"))
-    distance = _measurement(activity.get("distance"))
-    average_hr = _measurement(activity.get("averageHR"))
-    max_hr = _measurement(activity.get("maxHR"))
+    duration = measurement(activity.get("duration"))
+    distance = measurement(activity.get("distance"))
+    average_hr = measurement(activity.get("averageHR"))
+    max_hr = measurement(activity.get("maxHR"))
     heart_rate = _format_activity_pair(
         f"{average_hr:g}" if average_hr else _TABLE_UNAVAILABLE,
         f"{max_hr:g}" if max_hr else _TABLE_UNAVAILABLE,
     )
-    calories = _measurement(activity.get("calories"))
-    average_speed = _measurement(activity.get("averageSpeed"))
+    calories = measurement(activity.get("calories"))
+    average_speed = measurement(activity.get("averageSpeed"))
     if not average_speed and distance and duration:
-        average_speed = _measurement(distance / duration)
-    max_speed = _measurement(activity.get("maxSpeed"))
+        average_speed = measurement(distance / duration)
+    max_speed = measurement(activity.get("maxSpeed"))
     pace_pair = speed_pair = _TABLE_UNAVAILABLE
     if activity_type in _PACE_ACTIVITY_TYPES:
         pace_pair = _format_activity_pair(
@@ -457,7 +446,7 @@ def _activity_history(
         rows.append(row)
         raw_start = record.get("startTimeGMT")
         start = (
-            _parse_timestamp(raw_start) if isinstance(raw_start, str) else None
+            parse_timestamp(raw_start) if isinstance(raw_start, str) else None
         )
         references[str(identifier)] = ActivityRef(
             identifier,
@@ -490,7 +479,7 @@ def _weekly_activity_duration(
     for activity in activities:
         if activity.get("isParent") is True:
             continue
-        duration = _measurement(activity.get("duration"))
+        duration = measurement(activity.get("duration"))
         if duration is None:
             return None, None
         durations[activity_id(activity.get("activityId"))] = duration
@@ -525,7 +514,7 @@ def _accumulated_mileage(
         day = timestamp[:10] if isinstance(timestamp, str) else ""
         if day not in daily:
             return (None,) * len(daily)
-        value = _measurement(activity.get(field))
+        value = measurement(activity.get(field))
         subtotal = daily[day]
         daily[day] = (
             subtotal + value
@@ -585,7 +574,7 @@ def _weekly_activity_time(
             seen.add(identifier)
             timestamp = activity.get("startTimeLocal")
             local_start = (
-                _parse_timestamp(timestamp)
+                parse_timestamp(timestamp)
                 if isinstance(timestamp, str)
                 else None
             )
@@ -596,7 +585,7 @@ def _weekly_activity_time(
             if start <= day <= end:
                 week_index = (day - first_monday).days // 7
                 durations = weekly[week_index]
-                duration = _measurement(activity.get("duration"))
+                duration = measurement(activity.get("duration"))
                 if duration is None:
                     weekly[week_index] = None
                 elif durations is not None:
@@ -628,7 +617,7 @@ def _fetch_mileage(
     weekly_series: dict[str, WeeklyMileageSeries] = {}
     activity_groups: dict[int, str] = {}
     chart_activities: dict[str, list[dict[str, Any]]] = {}
-    for label, filters in _MILEAGE_FILTERS:
+    for label, filters in MILEAGE_FILTERS:
         totals: dict[str, int | float | None] = dict.fromkeys(
             ("distance", "duration", "calories"), 0
         )
@@ -641,13 +630,13 @@ def _fetch_mileage(
                 continue
             if track_weekly_series or track_activity_chart:
                 sport_activities.append(activity)
-            if track_weekly_series and label != _WEIGHT_TRAINING:
+            if track_weekly_series and label != WEIGHT_TRAINING:
                 activity_groups.setdefault(
                     activity_id(activity.get("activityId")), label
                 )
             count += 1
             for field, subtotal in totals.items():
-                value = _measurement(activity.get(field))
+                value = measurement(activity.get(field))
                 totals[field] = (
                     subtotal + value
                     if subtotal is not None and value is not None
@@ -674,7 +663,7 @@ def _fetch_mileage(
         if track_weekly_series:
             weekly_series[label] = WeeklyMileageSeries(
                 distance_km=()
-                if label == _WEIGHT_TRAINING
+                if label == WEIGHT_TRAINING
                 else _accumulated_mileage(
                     period, sport_activities, "distance", divisor=1000
                 ),
@@ -696,7 +685,7 @@ def _fetch_activity_weeks(
     if cached is not None:
         source.update(cached.chart_activities)
     else:
-        for sport, filters in _MILEAGE_FILTERS:
+        for sport, filters in MILEAGE_FILTERS:
             source[sport] = iter_activities(
                 client, start_date=start, end_date=end, **filters
             )
@@ -771,20 +760,6 @@ def _weekly_totals_text(mileage: _MileageTotals) -> str:
     return "\n".join(lines)
 
 
-def _fetch_sleep_summaries(client: Any, start: date, end: date) -> list[Any]:
-    records = []
-    for offset in range(0, (end - start).days + 1, _SLEEP_SUMMARY_DAYS):
-        chunk_start = start + timedelta(days=offset)
-        chunk_end = chunk_start + timedelta(
-            days=min(_SLEEP_SUMMARY_DAYS - 1, (end - chunk_start).days)
-        )
-        chunk = client.get_daily_sleep_summaries(chunk_start, chunk_end)
-        if not isinstance(chunk, list):
-            raise ValueError("Unexpected wellness data from Garmin")
-        records.extend(chunk)
-    return records
-
-
 def _sleep_bounds(
     today: date, sleep_range: DateRange | None
 ) -> tuple[date, date]:
@@ -812,7 +787,7 @@ def _sleep_records(
 ) -> dict[str, dict[str, Any]]:
     """Fetch each requested date once, skipping gaps between ranges."""
     records = list(recent) if recent is not None else []
-    recent_start = today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1)
+    recent_start = today - timedelta(days=SLEEP_SUMMARY_DAYS - 1)
     previous_end = None
     for start, end in sorted(periods, key=lambda period: period[0]):
         if previous_end is not None:
@@ -823,7 +798,7 @@ def _sleep_records(
         if recent is not None and end <= today:
             end = min(end, recent_start - timedelta(days=1))
         if start <= end:
-            records.extend(_fetch_sleep_summaries(client, start, end))
+            records.extend(fetch_sleep_summaries(client, start, end))
 
     by_date: dict[str, dict[str, Any]] = {}
     for record in records:
@@ -844,9 +819,9 @@ def _sleep_nights(
             nights[night] = SleepNight(
                 start=_sleep_boundary(record, "Start"),
                 end=_sleep_boundary(record, "End"),
-                total_seconds=_measurement(record.get(_SLEEP_FIELDS[0])),
+                total_seconds=measurement(record.get(_SLEEP_FIELDS[0])),
                 stage_seconds=tuple(
-                    _measurement(record.get(field))
+                    measurement(record.get(field))
                     for field in _SLEEP_FIELDS[1:]
                 ),
             )
@@ -922,11 +897,11 @@ def _fetch_vo2_history(client: Any, today: date, year: int) -> Vo2History:
     for activity in _activities_in_period(
         client, (start.isoformat(), end.isoformat())
     ):
-        value = _measurement(activity.get("vO2MaxValue"))
+        value = measurement(activity.get("vO2MaxValue"))
         raw = activity.get("startTimeLocal")
         if value is None or not isinstance(raw, str):
             continue
-        timestamp = _parse_timestamp(raw)
+        timestamp = parse_timestamp(raw)
         if timestamp is None or not start <= timestamp.date() <= end:
             continue
         # Week 0 precedes the first Monday. Include week 53 in week 52.
@@ -950,7 +925,7 @@ def _fetch_summary(
     date_text = today.isoformat()
     vo2_max = None
     for activity in iter_activities(client):
-        vo2_max = _measurement(activity.get("vO2MaxValue"))
+        vo2_max = measurement(activity.get("vO2MaxValue"))
         if vo2_max is not None:
             break
     vo2_text = (
@@ -983,8 +958,8 @@ def _fetch_summary(
 def fetch_dashboard(client: Any, now: datetime) -> dict[str, str]:
     """Build the dashboard summary for the current local date."""
     today = now.date()
-    sleep_data = _fetch_sleep_summaries(
-        client, today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1), today
+    sleep_data = fetch_sleep_summaries(
+        client, today - timedelta(days=SLEEP_SUMMARY_DAYS - 1), today
     )
     summary, _, _ = _fetch_summary(
         client,
@@ -1008,8 +983,8 @@ def _fetch_snapshot(
     sleep_window: ChartWindow[date] = "custom",
 ) -> _DashboardSnapshot:
     today = now.date()
-    summary_start = today - timedelta(days=_SLEEP_SUMMARY_DAYS - 1)
-    sleep_data = _fetch_sleep_summaries(client, summary_start, today)
+    summary_start = today - timedelta(days=SLEEP_SUMMARY_DAYS - 1)
+    sleep_data = fetch_sleep_summaries(client, summary_start, today)
     week = _calendar_week(today)
     activity_period = activity_range or week
     activity_records = list(_activities_in_period(client, activity_period))
@@ -1340,6 +1315,7 @@ def run_dashboard(
         tuple[
             _DashboardSnapshot
             | _StepUpdate
+            | AnnualReport
             | _ActivityHistory
             | ActivityDetail
             | _MileageReport
@@ -1359,6 +1335,7 @@ def run_dashboard(
         selection: DateRange | None,
         previous_mileage: _MileageReport | None,
         vo2_year: int,
+        annual_year: int | None,
         mileage_window: ChartWindow[int],
         sleep_window: ChartWindow[date],
         activity: ActivityRef | None,
@@ -1371,6 +1348,8 @@ def run_dashboard(
                     data = read_activity_detail(
                         activity, client.download_activity(activity.identifier)
                     )
+                elif target == "annual" and annual_year is not None:
+                    data = fetch_annual_report(client, now.date(), annual_year)
                 elif target == "vo2":
                     data = _fetch_vo2_history(client, now.date(), vo2_year)
                 elif target == "mileage_chart":
@@ -1441,6 +1420,13 @@ def run_dashboard(
                         mileage_window=mileage_window,
                         sleep_window=sleep_window,
                     )
+                    if annual_year is not None:
+                        data = replace(
+                            data,
+                            annual=fetch_annual_report(
+                                client, now.date(), annual_year
+                            ),
+                        )
             stamp = _format_timestamp(datetime.now().astimezone())
             results.put((data, stamp))
         except RecordingError as exc:
@@ -1490,6 +1476,8 @@ def run_dashboard(
         for control in (
             button,
             vo2_chart.year,
+            annual.year,
+            annual.button,
             activity_chart.heading.selector,
             sleep_charts.heading.selector,
             *activity_controls,
@@ -1577,6 +1565,7 @@ def run_dashboard(
         set_busy(False)
         if data is None:
             vo2_chart.year.set(str(vo2_chart.loaded_year))
+            annual.year.set(str(annual.loaded_year))
             for heading in (activity_chart.heading, sleep_charts.heading):
                 heading.selector.set(heading.loaded_window)
             if steps_refreshed:
@@ -1600,8 +1589,13 @@ def run_dashboard(
             show_activities(data.activities)
             show_sleep(data.sleep)
             show_mileage(data.mileage)
+            if data.annual is not None:
+                annual.load(data.annual)
             status.set(f"Last successful update: {detail}")
             message.set("Update complete.")
+        elif isinstance(data, AnnualReport):
+            annual.load(data)
+            message.set(f"Annual Summary for {annual.loaded_year} loaded.")
         elif isinstance(data, Vo2History):
             vo2_chart.load(data)
             message.set("VO₂ max history loaded.")
@@ -1660,6 +1654,7 @@ def run_dashboard(
         message.set(
             {
                 "all": "Updating Garmin data…",
+                "annual": "Loading annual training and recovery data…",
                 "activities": "Loading activities…",
                 "detail": "Loading activity details…",
                 "sleep": "Loading sleep…",
@@ -1669,6 +1664,12 @@ def run_dashboard(
                 "vo2": "Loading VO₂ max history…",
             }[target]
         )
+        annual_year = None
+        if target == "annual" or (
+            target == "all"
+            and (annual.report is not None or tabs.select() == str(annual))
+        ):
+            annual_year = int(annual.year.get())
         progress.start()
         threading.Thread(
             target=worker,
@@ -1678,6 +1679,7 @@ def run_dashboard(
                 selection,
                 mileage_report,
                 int(vo2_chart.year.get()),
+                annual_year,
                 activity_chart.heading.selected_window,
                 sleep_charts.heading.selected_window,
                 activity,
@@ -1704,6 +1706,9 @@ def run_dashboard(
         _show_summary_fields(summary, values)
     )
     vo2_chart.year.bind("<<ComboboxSelected>>", lambda _: begin_load("vo2"))
+
+    annual = AnnualSummary(tabs, lambda: begin_load("annual"))
+    tabs.add(annual, text="Annual Summary")
 
     activities = ttk.Frame(tabs, padding=8)
     tabs.add(activities, text="Activities")

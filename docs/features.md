@@ -28,6 +28,17 @@ The Summary tab keeps readings on the left and all charts on the right. The two 
 
 The VO₂ max chart plots the latest valid activity reading in each local calendar week. Week 0 covers the days before the first Monday. Week 52 includes any remaining days through December 31. The current year includes data through today. Dashed lines span weeks without readings. Click the chart or use the arrow keys to inspect a week.
 
+## Annual Summary
+
+Use **Load year** or choose a year from 2000 through the current year. Changing the year reloads only this report. **Update** includes the selected year when the tab is open or a report has already been loaded. A failed request retains the last successful report and year.
+
+- Training time, activity count, active days, average weekly time, activity calories, and longest daily streak are compared with the previous year. The current year runs through today, with February 29 compared through February 28. Weekly time is the average per seven elapsed days. Percentage changes require a nonzero baseline.
+- Monthly hours and the share of training time use the same sport colors as Mileage, with Other shown separately. The table shows each sport's count, distance, time, and calories. Individual multisport legs count once. Missing measurements are omitted from recorded totals.
+- The calendar shows training time per local day. Cumulative running and cycling distances in kilometers and swimming distance in meters have separate scales and monthly markers.
+- Personal highlights show the longest run, ride, swim, and training session, recorded elevation gain, and peak VO₂ max. Training habits include the busiest month and Monday-based week by duration, most frequent weekday by active days, multisport days, and longest streak.
+- The fastest 5K, 10K, half marathon, and marathon use Garmin's recorded running splits only. A dash means no result was available.
+- Sleep and resting heart rate averages use days with valid readings and show sample counts. Garmin's daily resting value can fall back to the daily minimum. VO₂ max progression uses dated activity readings.
+
 ## Activities
 
 The **Activities** tab defaults to all activities from Monday through today by local start time, newest first. Each date field has a **Calendar** button and accepts dates typed as `YYYY-MM-DD`. **Load** retrieves all records whose local start dates are in the selected range, including both dates, or uses the current week when both fields are blank. **Update** reuses the last successfully loaded custom range or uses the current week.
