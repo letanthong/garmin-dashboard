@@ -130,6 +130,8 @@ In **Summary**, readings and totals appear on the left. The right side shows the
 
 Use **Year** to view weekly VO₂ max readings against the five rating bands. Click a week or use the arrow keys to see its latest reading. Dashed lines indicate gaps in the data.
 
+Open **Annual Summary** and select **Load year** for the current year, or choose an earlier year from the dropdown. The tab compares training with the same period a year earlier. Hover over monthly bars, calendar days, distance markers, and VO₂ max readings for details. Scroll down for your longest sessions, fastest recorded running splits, training habits, and recovery averages. Once loaded, the report also refreshes with **Update**.
+
 **Today's activities** lists all activities that started on the current local date, newest first. Each entry shows its start time, distance, duration, calories burned, and average heart rate when available. Scroll within **Summary** on days with several activities.
 
 **Weekly totals** shows distance, duration in `HH:mm`, and calories burned in kcal from Monday through today. Swimming distance appears in meters. Running, indoor and outdoor cycling, and weight training distances appear in kilometers.
